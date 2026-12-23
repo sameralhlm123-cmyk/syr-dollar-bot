@@ -1,43 +1,72 @@
 import json
 import os
-import telebot
-from telebot import types
+import urllib.error
+import urllib.request
 
-TOKEN = os.getenv("BOT_TOKEN", "9098951141:AAEN1AqjKgdz_A_VsUW3zCxKuYLX11CnMbE")
-ADMIN_ID = 5827881677
-DATA_FILE = "data.json"
-
-bot = telebot.TeleBot(TOKEN)
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+CHAT_ID = os.environ.get("CHAT_ID", "").strip()
+RATE_API_URL = os.environ.get("RATE_API_URL", "").strip()
 
 
-def load_data():
-    if not os.path.exists(DATA_FILE):
-        return {"rate": None, "users": [], "alerts": {}}
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+def fetch_rate_data() -> dict:
+    if not RATE_API_URL:
+        return {"rate": None, "source": "غير مضبوط"}
+
+    req = urllib.request.Request(
+        RATE_API_URL,
+        headers={"User-Agent": "SYR-Dollar-Bot/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+
+    if isinstance(payload, dict):
+        rate = payload.get("rate")
+        if rate is None and isinstance(payload.get("data"), dict):
+            rate = payload["data"].get("rate")
+        return {
+            "rate": rate,
+            "source": payload.get("source") or RATE_API_URL,
+        }
+
+    return {"rate": None, "source": RATE_API_URL}
 
 
-def save_data(data):
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+def send_telegram_message(text: str) -> None:
+    if not BOT_TOKEN or not CHAT_ID:
+        print("BOT_TOKEN أو CHAT_ID غير مضبوط؛ تم الاكتفاء بالطباعة:")
+        print(text)
+        return
+
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    body = json.dumps({"chat_id": CHAT_ID, "text": text}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print("Telegram status:", resp.status)
+    except urllib.error.URLError as exc:
+        print("Telegram send error:", exc)
 
 
-def main_keyboard(alert_on: bool):
-    kb = types.ReplyKeyboardMarkup(resize_keyboard=True)
-    btn_rate = types.KeyboardButton("السعر الحالي الآن")
-    btn_toggle = types.KeyboardButton("إيقاف التنبيهات" if alert_on else "تفعيل التنبيهات")
-    kb.row(btn_rate, btn_toggle)
-    return kb
+def main() -> None:
+    if not BOT_TOKEN:
+        raise RuntimeError("BOT_TOKEN is missing in environment variables.")
+
+    data = fetch_rate_data()
+    rate_value = data.get("rate")
+    rate_text = f"{rate_value}" if rate_value is not None else "غير متوفر"
+
+    message = (
+        "تنبيه سعر الصرف (USD / SYP)\n"
+        f"السعر الحالي: {rate_text}\n"
+        f"المصدر: {data.get('source', 'غير محدد')}"
+    )
+    send_telegram_message(message)
 
 
-@bot.message_handler(commands=["start"])
-def handle_start(message):
-    uid = str(message.from_user.id)
-    data = load_data()
-    if uid not in data["users"]:
-        data["users"].append(uid)
-    if uid not in data["alerts"]:
-        data["alerts"][uid] = True
-    save_data(data)
-
-    rate_text = f"{data['rate']}" if data["rate"] is not None
+if __name__ == "__main__":
+    main()
