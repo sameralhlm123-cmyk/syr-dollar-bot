@@ -10,7 +10,7 @@ RATE_API_URL = os.environ.get("RATE_API_URL", "").strip()
 
 def fetch_rate_data() -> dict:
     if not RATE_API_URL:
-        return {"rate": None, "source": "غير مضبوط"}
+        return {"rate": None, "source": "not configured"}
 
     req = urllib.request.Request(
         RATE_API_URL,
@@ -33,7 +33,7 @@ def fetch_rate_data() -> dict:
 
 def send_telegram_message(text: str) -> None:
     if not BOT_TOKEN or not CHAT_ID:
-        print("BOT_TOKEN أو CHAT_ID غير مضبوط؛ تم الاكتفاء بالطباعة:")
+        print("BOT_TOKEN or CHAT_ID is missing; skipping send.")
         print(text)
         return
 
@@ -58,12 +58,12 @@ def main() -> None:
 
     data = fetch_rate_data()
     rate_value = data.get("rate")
-    rate_text = f"{rate_value}" if rate_value is not None else "غير متوفر"
+    rate_text = f"{rate_value}" if rate_value is not None else "unavailable"
 
     message = (
-        "تنبيه سعر الصرف (USD / SYP)\n"
-        f"السعر الحالي: {rate_text}\n"
-        f"المصدر: {data.get('source', 'غير محدد')}"
+        "SYR/USD Exchange Rate Alert\n"
+        f"Current rate: {rate_text}\n"
+        f"Source: {data.get('source', 'unknown')}"
     )
     send_telegram_message(message)
 
